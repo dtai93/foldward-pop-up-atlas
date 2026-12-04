@@ -1,16 +1,17 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// FOLDWARD - A Pop-Up Atlas of Strange Planets.
+// Entrypoint for the make.fun space exploration entry: the game itself lives in game/ as plain
+// static files (index.html plus ES modules, Canvas 2D, no library, no network), and this
+// program hands it in. It copies game/ and screenshots/ beside this file into the output
+// directory and writes dossier.json there with the vendored make.fun library, so the judge
+// reads the cover, the atlas, the light-table and the core shots in filename order.
+// In the game you fly a paper starship between pop-up planets, open each world stratum by
+// stratum, press what you find into the field log, and tow a newborn sun home.
 //
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// Run it the way the grader does:  node main.ts            (writes to /output)
+// Outside the container, point MAKEFUN_OUTPUT_DIR at a folder you own instead.
+// To play in a browser first:      node serve.ts           then open http://localhost:8080
+
+const ENTRY_TITLE = 'FOLDWARD - A Pop-Up Atlas of Strange Planets';
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
@@ -43,6 +44,7 @@ try {
     join(out, 'dossier.json'),
     buildDossier(out, caps),
   );
+  console.log(`${ENTRY_TITLE}: game, screenshots and dossier handed in from ${here}`);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   // buildDossier stops at its first refusal; print every one, each path with the cap it is over, and exit 1. The
