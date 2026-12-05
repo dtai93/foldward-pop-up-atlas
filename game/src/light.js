@@ -45,6 +45,8 @@ export function revealSilhouettes(ctx, G, t) {
   }
   // Pass 2: flap outlines + solid risk strips on top of every silhouette.
   for (const { flap, r } of closed) {
+    if (flap.crease) pill(ctx, r.x + r.w / 2 + 34, r.y + 2, `CREASE x${flap.crease} — TEARS FASTER`, INK, '#ffd97a', 16, 'center');
+    if (flap.pinned) pill(ctx, r.x + 8, r.y + 2, 'PINNED', GOLD, INK, 16);
     ctx.strokeStyle = 'rgba(43,33,64,.65)'; ctx.lineWidth = 3;
     ctx.strokeRect(r.x + 3, r.y + 3, r.w - 6, r.h - 6);
     drawRiskTag(ctx, flap, r, true);

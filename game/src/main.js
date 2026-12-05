@@ -6,8 +6,8 @@
 // stages that reachable frame, frozen, for screenshots.
 import { W, H, drawSpaceBand } from './paper.js';
 import { createRng, hashSeed } from './seed.js';
-import { generateStarAtlas, chartRoute, cutAtlasWindows, drawRouteBand, drawThumbTabs } from './atlas.js';
-import { drawPlanetCrossSection, peekBehindFlap, openStratumFlap, stratumOpened } from './planet.js';
+import { generateStarAtlas, chartRoute, foldAtlasPage, cutAtlasWindows, drawRouteBand, drawThumbTabs } from './atlas.js';
+import { drawPlanetCrossSection, peekBehindFlap, openStratumFlap, stratumOpened, pinFlapOpen, flipFlapReverse } from './planet.js';
 import { holdPageToLight, revealSilhouettes } from './light.js';
 import { discoverSpecimen, playFirstSightingPop } from './discovery.js';
 import { tickCoreHeartbeat, applyHeatDamage, applyTear } from './hazards.js';
@@ -42,7 +42,8 @@ export function createGame(seed, meta = { endings: [], bestCodex: 0 }) {
     pop: null, toast: null, flyAnim: null, glyphs: null, chosenGlyph: -1,
     wokenCount: 0, endingsUnlocked: meta.endings.length,
     stats: { listens: 0, opens: 0, peeks: 0, leaves: 0 }, // tendency: WAKE/LISTEN/LEAVE
-    flipbook: [], fold: null,
+    flipbook: [], fold: null, foldMode: false,
+    pinsLeft: 3, pinsMax: 3,
     time: 0, coreT0: 0, hotspots: [], hint: '',
   };
   planets[0].visited = true;
@@ -123,7 +124,12 @@ function doPeek(stratum, side) {
   const planet = G.planets[G.current];
   const flap = planet.strata[stratum][side];
   if (flap.state === 'sealed') { toast('Sealed for this descent. Bank and return to reset it.'); return; }
-  if (flap.state === 'opened') { toast('Already opened and pressed.'); return; }
+  if (flap.state === 'opened') {
+    if (flipFlapReverse(G, stratum, side))
+      narrate('REVERSE SIDE: a star map on the back of the paper. +2 at risk.');
+    else toast(flap.reverseSeen ? 'Reverse side already read.' : 'Already opened and pressed.');
+    return;
+  }
   if (G.depth !== stratum + 1) {
     if (goToStratum(stratum)) { G.focusSide = side; toast(`Lift to layer ${stratum + 1}. Click the flap to peek.`); }
     else toast('Open a flap above to make a way down.');
@@ -187,6 +193,13 @@ function doOpen(stratum, side) {
   }
   endCheck();
 }
+function doPin(stratum, side) {
+  const flap = G.planets[G.current].strata[stratum][side];
+  if (flap.pinned) { toast('That flap is already pinned open.'); return; }
+  if (pinFlapOpen(G, stratum, side))
+    narrate(`Bookmark pin set: layer ${stratum + 1} ${side} flap cannot be sealed. Pins left ${G.pinsLeft}.`);
+  else toast(G.pinsLeft <= 0 ? 'No bookmark pins left.' : 'Only a closed flap can be pinned.');
+}
 function clickPlanet(index) {
   if (G.mode === 'planet') { // thumb tab while below: only the current page is open
     if (index !== G.current) toast('Bank at the ship (B) before charting a route.');
@@ -202,7 +215,9 @@ function clickPlanet(index) {
       : `Landed on ${planet.name}. Descend with ↓ or click a flap.`);
     return;
   }
-  const route = chartRoute(G, index);
+  const byFold = G.foldMode;
+  if (byFold) foldAtlasPage(G, index);
+  const route = chartRoute(G, index, byFold);
   if (!route.affordable) {
     toast(`Not enough fuel: ${planet.name} needs ${route.cost}, you have ${G.fuel}.`);
     endCheck();
@@ -211,7 +226,10 @@ function clickPlanet(index) {
   if (G.unbanked > 0) { bankSamples(G); }
   flyToPlanet(G, index, route.cost);
   G.mode = 'flying';
-  narrate(`Flying to ${planet.name} (-${route.cost} fuel).`, false);
+  G.foldMode = false;
+  narrate(byFold
+    ? `FOLD-TO-JUMP: the page creases, ${planet.name} touches home (-${route.cost} fuel by fold).`
+    : `Flying to ${planet.name} (-${route.cost} fuel).`, false);
 }
 function bankAndAtlas() {
   if (G.mode === 'core') {
@@ -254,11 +272,14 @@ function handleHotspot(h, shiftKey) {
 }
 
 function updateHint() {
-  G.hint = G.shot ? 'Click flap: peek, again open · hold L listen · B bank'
-    : G.mode === 'atlas' ? 'Click a planet to fly · click yours to descend'
+  G.hint = G.shot && G.mode === 'atlas' ? 'F fold-to-jump · click planet to fly · dawn line tows the sun'
+    : G.shot ? 'Peek · open · flip reverse · N pin · L listen · B bank'
+    : G.mode === 'atlas' ? (G.foldMode
+      ? 'FOLD-TO-JUMP armed: click a planet, pay the crease'
+      : 'Click a planet to fly · F fold-to-jump · click yours to descend')
     : G.mode === 'core' ? 'Click a memory glyph, or press 1-3'
     : G.mode === 'end' ? 'Press R to fly again'
-    : 'Click flap: peek, again open · hold L listen · ↑↓ lift · B bank';
+    : 'Peek · open · flip reverse · N pin · L listen · B bank';
 }
 function render(t) {
   G.hotspots = [];
@@ -336,6 +357,16 @@ if (SHOT) {
     else if (k === 'p' && G.mode === 'planet' && G.depth >= 1) doPeek(G.depth - 1, G.focusSide);
     else if ((k === 'o' || k === 'enter' || k === ' ') && G.mode === 'planet' && G.depth >= 1)
       doOpen(G.depth - 1, G.focusSide);
+    else if (k === 'n' && G.mode === 'planet' && G.depth >= 1)
+      doPin(G.depth - 1, G.focusSide);
+    else if (k === 'f' && G.mode === 'atlas') {
+      G.foldMode = !G.foldMode;
+      if (G.foldMode) {
+        const to = (G.current + 1) % G.planets.length;
+        foldAtlasPage(G, to);
+        toast(`Fold-to-jump armed: ${G.planets[to].name} by crease -${G.fold.cost} fuel. Click any planet.`);
+      } else { G.fold = null; toast('Page unfolded. Normal routes.'); }
+    }
     else if (k === 'b' || k === 'escape') bankAndAtlas();
     else if (['1', '2', '3'].includes(k)) chooseGlyph(Number(k) - 1);
     else if (k === 'r' && G.mode === 'end') restart();

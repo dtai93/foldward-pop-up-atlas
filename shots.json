@@ -1,18 +1,6 @@
 [
-  {
-    "name": "01-cover.png",
-    "query": "?shot=cover&seed=4471"
-  },
-  {
-    "name": "02-atlas.png",
-    "query": "?shot=atlas&seed=4471"
-  },
-  {
-    "name": "03-listen.png",
-    "query": "?shot=listen&seed=4471"
-  },
-  {
-    "name": "04-core.png",
-    "query": "?shot=core&seed=4471"
-  }
+  { "name": "01-cover.png", "query": "?shot=cover&seed=4471" },
+  { "name": "02-atlas.png", "query": "?shot=atlas&seed=4471" },
+  { "name": "03-listen.png", "query": "?shot=listen&seed=4471" },
+  { "name": "04-core.png", "query": "?shot=core&seed=4471" }
 ]

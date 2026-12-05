@@ -39,15 +39,24 @@ export function routeCost(from, to) {
   const dx = Math.abs(WINDOW_X[to] - WINDOW_X[from]);
   return 6 + Math.round(dx / 18); // neighbours cost 18 fuel
 }
-// v2 FOLD-TO-JUMP: folding the page brings two planets together; the fuel
-// cost is the crease length. v1 routes already price distance the same way,
-// so the fold drops in without touching the economy.
-export function creaseFuelCost(from, to) { return routeCost(from, to); }
-export function foldAtlasPage(G, to) {
-  return { from: G.current, to, crease: Math.abs(to - G.current), cost: creaseFuelCost(G.current, to) };
+// v2 FOLD-TO-JUMP: drag the atlas page corner until two planets touch.
+// The crease is shorter than the printed route, so folding halves the fuel
+// (a neighbouring jump drops from 18 to 9) at the cost of one deliberate
+// fold action: press F, then pick the destination planet.
+export function creaseFuelCost(from, to) {
+  if (from === to) return 0;
+  return Math.max(6, Math.ceil(routeCost(from, to) / 2));
 }
-export function chartRoute(G, to) {
-  return { to, cost: routeCost(G.current, to), affordable: G.fuel >= routeCost(G.current, to) };
+export function foldAtlasPage(G, to) {
+  G.fold = {
+    from: G.current, to, crease: Math.abs(to - G.current),
+    cost: creaseFuelCost(G.current, to), routeCost: routeCost(G.current, to),
+  };
+  return G.fold;
+}
+export function chartRoute(G, to, byFold = false) {
+  const cost = byFold ? creaseFuelCost(G.current, to) : routeCost(G.current, to);
+  return { to, cost, byFold, affordable: G.fuel >= cost };
 }
 
 // A stratified planet model seen through a die-cut window in the page.
@@ -55,30 +64,40 @@ export function drawPlanetThroughWindow(ctx, planet, x, y, w, h, t, big = false)
   ctx.save();
   rr(ctx, x, y, w, h, 16); ctx.clip();
   ctx.fillStyle = '#2b1c4e'; ctx.fillRect(x, y, w, h); // flat: PNG-light
-  const cx = x + w / 2, baseY = y + h - 26, rx = w * 0.46, ry = h * 0.72;
+  const cx = x + w / 2, cy = y + h / 2 + 8, rx = w * 0.44, ry = h * 0.42;
+  const baseY = cy + ry;
+  // paper stars behind the planet so the window reads as deep space,
+  // not a bell-shaped diagram on a flat page
+  ctx.fillStyle = CREAM;
+  for (const [sx, sy, sr] of [[24, 34, 3], [w - 30, 48, 2.5], [38, h - 42, 2.5], [w - 42, h - 58, 3]])
+    { ctx.beginPath(); ctx.arc(x + sx, y + sy, sr, 0, 7); ctx.fill(); }
   ctx.save();
   ctx.beginPath();
-  ctx.ellipse(cx, baseY, rx, ry, 0, Math.PI, 0);
-  ctx.lineTo(cx + rx, baseY + 26); ctx.lineTo(cx - rx, baseY + 26);
-  ctx.closePath(); ctx.clip();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, 7);
+  ctx.clip();
   planet.strata.forEach((s, i) => {
-    const top = baseY - ry + (ry * 2 / 4.6) * i;
+    const top = cy - ry + (ry * 2 / 4) * i;
     ctx.fillStyle = s.color;
-    ctx.fillRect(cx - rx, top, rx * 2, ry * 2 / 4.6 + 2);
+    ctx.fillRect(cx - rx, top, rx * 2, ry * 2 / 4 + 2);
     // flap doors, left and right, opened ones dark
     for (const side of ['left', 'right']) {
-      const fx = side === 'left' ? cx - rx + 10 : cx + 8;
+      const fx = side === 'left' ? cx - rx + 12 : cx + 8;
       ctx.fillStyle = s[side].state === 'opened' ? shade(s.color, -70) : shade(s.color, 34);
-      rr(ctx, fx, top + 5, rx - 18, ry * 2 / 4.6 - 10, 6); ctx.fill();
+      rr(ctx, fx, top + 6, rx - 20, ry * 2 / 4 - 12, 7); ctx.fill();
     }
   });
+  // terminator: the unlit paper edge of the sphere
+  ctx.fillStyle = 'rgba(36,26,77,.34)';
+  ctx.beginPath(); ctx.ellipse(cx + rx * 0.62, cy, rx * 0.42, ry, 0, 0, 7); ctx.fill();
   ctx.restore();
+  ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+  ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, 7); ctx.stroke();
   ctx.fillStyle = '#7fc97f';
-  ctx.beginPath(); ctx.ellipse(cx, baseY - ry + 4, rx, 12, 0, Math.PI, 0); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(cx, cy - ry + 5, rx * 0.72, 13, 0, Math.PI, 0); ctx.fill();
   // golden heart
   const pulse = 1 + Math.sin(t * 3.4) * 0.08;
   ctx.fillStyle = GOLD;
-  ctx.beginPath(); ctx.arc(cx, baseY - 8, (big ? 17 : 13) * pulse, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx, baseY - 20, (big ? 17 : 14) * pulse, 0, 7); ctx.fill();
   ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.stroke();
   ctx.restore();
   // cut edge: dashed scissors line + inner shadow
@@ -90,12 +109,80 @@ export function drawPlanetThroughWindow(ctx, planet, x, y, w, h, t, big = false)
   ctx.restore();
 }
 
+// FOLD-TO-JUMP preview: the page corner folds along a bright diagonal
+// crease until the destination planet touches the docked one.
+export function drawFoldPreview(ctx, G, t) {
+  if (!G.fold || G.fold.to === G.current) return;
+  const fromCx = WINDOW_X[G.fold.from] + WINDOW.w / 2;
+  const toCx = WINDOW_X[G.fold.to] + WINDOW.w / 2;
+  const midX = (fromCx + toCx) / 2;
+  const top = WINDOW.y + 6, bottom = WINDOW.y + WINDOW.h - 6;
+  ctx.save();
+  // lifted page flap, narrow enough that both planets stay readable
+  ctx.fillStyle = 'rgba(247,234,210,.88)';
+  ctx.strokeStyle = INK; ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(midX - 18, top); ctx.lineTo(midX + 86, bottom); ctx.lineTo(midX - 86, bottom);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(201,184,217,.65)';
+  ctx.beginPath();
+  ctx.moveTo(midX - 18, top); ctx.lineTo(midX + 86, bottom); ctx.lineTo(midX + 10, bottom);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#b83a5e'; ctx.lineWidth = 6; ctx.setLineDash([14, 8]);
+  ctx.beginPath(); ctx.moveTo(midX - 18, top); ctx.lineTo(midX + 86, bottom); ctx.stroke();
+  ctx.setLineDash([]);
+  for (const [px, planet] of [[midX - 40, G.planets[G.fold.from]], [midX + 40, G.planets[G.fold.to]]]) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(px, WINDOW.y + 70, 40, 0, 7); ctx.clip();
+    planet.strata.forEach((st, k) => {
+      ctx.fillStyle = st.color;
+      ctx.fillRect(px - 40, WINDOW.y + 30 + k * 20, 80, 21);
+    });
+    ctx.restore();
+    ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.arc(px, WINDOW.y + 70, 40, 0, 7); ctx.stroke();
+  }
+  font(ctx, 23); ctx.fillStyle = INK; ctx.textAlign = 'center';
+  ctx.fillText('FOLD-TO-JUMP', midX, WINDOW.y + 134);
+  ctx.textAlign = 'left';
+  ctx.restore();
+  pill(ctx, midX, WINDOW.y + 144, `-${G.fold.cost} FUEL BY FOLD`, '#b83a5e', CREAM, 24, 'center');
+  pill(ctx, midX + 52, WINDOW.y + 190, `ROUTE -${G.fold.routeCost}`, CREAM, INK, 20, 'center');
+}
+
+// DAWN LINE: the towed newborn sun crosses the atlas; grey paper planets
+// turn colour behind it and the sleeping paper city's windows light up.
+export function drawDawnLine(ctx, G, t) {
+  if (!G.wokenCount) return;
+  const x0 = PANEL.x + 40, x1 = PANEL.x + PANEL.w - 40;
+  const y0 = WINDOW.y + 196, y1 = WINDOW.y - 30;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(233,185,73,.55)'; ctx.lineWidth = 18; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 5; ctx.setLineDash([16, 10]);
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+  const sunX = G.shot ? 648 : x0 + ((t * 36) % (x1 - x0));
+  const sunY = y0 + (y1 - y0) * ((sunX - x0) / (x1 - x0));
+  drawSunOnString(ctx, sunX, sunY - 18, 27, t);
+  pill(ctx, sunX + 92, sunY - 58, 'DAWN LINE', GOLD, INK, 22, 'center');
+  // city windows lighting one by one on the planet ahead of the dawn
+  ctx.fillStyle = '#ffd97a';
+  for (let i = 0; i < 7; i++) {
+    const wx = WINDOW_X[3] + 42 + (i % 4) * 30;
+    const wy = WINDOW.y + 132 + Math.floor(i / 4) * 34;
+    if (G.shot || i < (Math.floor(t * 2) % 8)) ctx.fillRect(wx, wy, 13, 16);
+  }
+}
+
 export function cutAtlasWindows(ctx, G, t) {
   paperPanel(ctx, PANEL.x, PANEL.y, PANEL.w, PANEL.h, CREAM);
   // Header owns the top row alone. ATLAS SEED / ENDINGS already sit in the
   // title band, so they are not repeated here to collide with the title.
   font(ctx, 30); ctx.fillStyle = INK;
-  ctx.fillText('STAR ATLAS — pick a route', PANEL.x + 26, PANEL.y + 42);
+  ctx.fillText(G.foldMode ? 'FOLD THE PAGE — pick a planet' : 'STAR ATLAS — pick a route',
+    PANEL.x + 26, PANEL.y + 42);
   // Route arcs from the docked planet to each other window, fuel cost
   // printed on a pill above the DESTINATION window: pill centres are a full
   // window apart, so the two -18 FUEL pills can never overlap each other,
@@ -134,6 +221,8 @@ export function cutAtlasWindows(ctx, G, t) {
     }
     G.hotspots.push({ x: x - 8, y: WINDOW.y - 52, w: WINDOW.w + 16, h: WINDOW.h + 76, act: 'planet', index: i });
   });
+  drawDawnLine(ctx, G, t);
+  drawFoldPreview(ctx, G, t);
   // a folded, uncharted planet tucked at the page's top-right corner,
   // clear of the header, the route pills and the log column
   ctx.save(); ctx.translate(884, 292); ctx.rotate(0.24);

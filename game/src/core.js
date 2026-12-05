@@ -30,19 +30,49 @@ export function snapshotVoyage(G, label) {
   return G.flipbook.length;
 }
 export function flipVoyageFlipbook(ctx, G, x, y) {
-  G.flipbook.slice(-6).forEach((snap, i) => {
-    rr(ctx, x + i * 54, y, 46, 58, 6);
-    ctx.fillStyle = CREAM; ctx.fill();
-    ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
-    font(ctx, 17); ctx.fillStyle = INK; ctx.textAlign = 'center';
-    ctx.fillText(snap.planet.slice(0, 4), x + i * 54 + 23, y + 26);
-    ctx.fillText(`D${snap.day}`, x + i * 54 + 23, y + 47);
-    ctx.textAlign = 'left';
+  const snaps = G.flipbook.slice(-5);
+  if (!snaps.length) return;
+  font(ctx, 19); ctx.fillStyle = CREAM;
+  ctx.fillText('FLIPBOOK VOYAGE', x, y - 8);
+  snaps.forEach((snap, i) => {
+    const lift = i === snaps.length - 1 ? -7 : 0;
+    ctx.save();
+    ctx.translate(x + i * 62 + 27, y + 34 + lift);
+    ctx.rotate((i - 2) * 0.035);
+    rr(ctx, -27, -34, 54, 68, 7);
+    ctx.fillStyle = i === snaps.length - 1 ? GOLD : CREAM; ctx.fill();
+    ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.stroke();
+    // tiny stratified planet on each flipbook page
+    ctx.save();
+    ctx.beginPath(); ctx.arc(0, -12, 16, 0, 7); ctx.clip();
+    ['#f27059', '#f2b33d', '#2a9d8f', '#b83a5e'].forEach((c, k) => {
+      ctx.fillStyle = c; ctx.fillRect(-16, -28 + k * 8, 32, 9);
+    });
+    ctx.restore();
+    ctx.strokeStyle = INK; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, -12, 16, 0, 7); ctx.stroke();
+    font(ctx, 15); ctx.fillStyle = INK; ctx.textAlign = 'center';
+    ctx.fillText(snap.planet.slice(0, 4), 0, 20);
+    ctx.fillText(`D${snap.day}`, 0, 36);
+    ctx.restore();
   });
+  ctx.textAlign = 'left';
 }
 export function towDawnHome(ctx, G, t) {
-  // the newborn sun trails the ship on its string, warming grey paper gold
-  drawSunOnString(ctx, 330 + Math.sin(t * 0.8) * 10, 128, 34, t);
+  // DAWN LINE: the newborn sun is towed across the atlas on its string;
+  // grey paper turns gold behind it, city windows light one by one.
+  const x0 = 70, x1 = 900, y0 = 286, y1 = 196;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(233,185,73,.5)'; ctx.lineWidth = 30; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 5; ctx.setLineDash([16, 10]);
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+  const sunX = G.shot ? 430 : x0 + ((t * 42) % (x1 - x0));
+  const sunY = y0 + (y1 - y0) * ((sunX - x0) / (x1 - x0));
+  drawSunOnString(ctx, sunX, sunY - 16, 32, t);
+  pill(ctx, sunX + 104, sunY - 64, 'DAWN LINE', GOLD, INK, 22, 'center');
 }
 export function drawCoreChamber(ctx, G, t) {
   const planet = G.planets[G.current];
@@ -73,7 +103,8 @@ export function drawCoreChamber(ctx, G, t) {
   ctx.setLineDash([]);
   drawPaperStarship(ctx, 150, 380, 0.72, -0.4, t);
   drawSunOnString(ctx, 330, sunY, 54, t);
-  pill(ctx, 330, 592, `${G.wokenCount} of 3 woken`, GOLD, INK, 27, 'center');
+  pill(ctx, 366, 556, `${G.wokenCount} of 3 woken`, GOLD, INK, 27, 'center');
+  flipVoyageFlipbook(ctx, G, 72, 606);
   font(ctx, 26); ctx.fillStyle = CREAM; ctx.textAlign = 'center';
   ctx.fillText(`${planet.name}'S HEART`, 330, 362);
   ctx.textAlign = 'left';

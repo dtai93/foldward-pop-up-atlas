@@ -2,7 +2,7 @@
 // stranding with no fuel for the next route.
 import { INK, CREAM, GOLD, font, rr, pill } from './paper.js';
 import { routeCost } from './atlas.js';
-import { towDawnHome } from './core.js';
+import { towDawnHome, flipVoyageFlipbook } from './core.js';
 
 export function checkEndings(G) {
   if (G.wokenCount >= 3) return 'win';
@@ -44,7 +44,8 @@ export function drawEndScene(ctx, G, t) {
   ctx.fillText(sub, x + w / 2, y + 126);
   font(ctx, 27); ctx.fillStyle = INK;
   ctx.fillText(`CODEX ${G.codex.size}/24 · SAMPLES ${G.banked} · DAY ${G.day}`, x + w / 2, y + 182);
-  pill(ctx, x + w / 2, y + 214, '↻ FLY AGAIN  (R)', GOLD, INK, 27, 'center');
+  flipVoyageFlipbook(ctx, G, x + 54, y + 202);
+  pill(ctx, x + w - 176, y + 222, '↻ FLY AGAIN  (R)', GOLD, INK, 25, 'center');
   ctx.textAlign = 'left';
-  G.hotspots.push({ x: x + w / 2 - 170, y: y + 214, w: 340, h: 52, act: 'restart' });
+  G.hotspots.push({ x: x + w - 346, y: y + 222, w: 340, h: 52, act: 'restart' });
 }

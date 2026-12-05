@@ -61,8 +61,35 @@ export function estimateFlapRisk(flap) {
 }
 export function sealOppositeFlap(planet, stratum, side) {
   const other = planet.strata[stratum][side === 'left' ? 'right' : 'left'];
-  if (other.state === 'closed' || other.state === 'peeked') other.state = 'sealed';
+  // a bookmark pin holds its flap against the seal (v2)
+  if (!other.pinned && (other.state === 'closed' || other.state === 'peeked'))
+    other.state = 'sealed';
   return other;
+}
+// BOOKMARK PINS: scarce pins hold one flap open against the heartbeat seal,
+// so both sides of a stratum can be explored in a single descent.
+export function pinFlapOpen(G, stratum, side) {
+  const flap = G.planets[G.current].strata[stratum][side];
+  if (flap.pinned || flap.state === 'opened' || flap.state === 'sealed') return null;
+  if ((G.pinsLeft ?? 0) <= 0) return null;
+  flap.pinned = true;
+  G.pinsLeft -= 1;
+  return flap;
+}
+export function pinnedCount(G) {
+  let n = 0;
+  for (const p of G.planets) for (const s of p.strata)
+    for (const side of ['left', 'right']) if (s[side].pinned) n += 1;
+  return n;
+}
+// REVERSE SIDE: some flaps carry a hidden star-map illustration on the back
+// of the paper. Flip an opened flap to read it for bonus samples.
+export function flipFlapReverse(G, stratum, side) {
+  const flap = G.planets[G.current].strata[stratum][side];
+  if (flap.state !== 'opened' || !flap.reverse || flap.reverseSeen) return null;
+  flap.reverseSeen = true;
+  G.unbanked += 2;
+  return flap;
 }
 export function peekBehindFlap(planet, stratum, side) {
   const flap = planet.strata[stratum][side];
@@ -83,7 +110,7 @@ export function stratumOpened(planet, stratum) {
 }
 
 function drawFlapContents(ctx, flap, r, t, silhouette = false, dy = 0) {
-  const cx = r.x + r.w / 2, cy = r.y + r.h / 2 + dy;
+  const cx = r.x + r.w / 2 + (flap.reverseSeen ? (r.x < 474 ? -72 : 72) : 0), cy = r.y + r.h / 2 + dy;
   if (flap.kind === 'vent') {
     ctx.fillStyle = silhouette ? INK : '#ff9a3d';
     for (let i = 0; i < 5; i++) {
@@ -122,8 +149,62 @@ function drawFlapContents(ctx, flap, r, t, silhouette = false, dy = 0) {
     }
     return;
   }
-  drawSpecimenIcon(ctx, flap.biome, cx, cy, silhouette ? 0.74 : 0.82,
+  drawSpecimenIcon(ctx, flap.biome, cx, cy, silhouette ? 0.9 : flap.rare ? 1.18 : 1.02,
     silhouette ? INK : flap.rare ? '#ffe9a8' : '#f7ead2', !silhouette);
+}
+
+// A brass bookmark pin through the flap corner, ribbon trailing.
+function drawBookmarkPin(ctx, x, y) {
+  ctx.fillStyle = '#b83a5e';
+  ctx.beginPath();
+  ctx.moveTo(x, y + 8); ctx.lineTo(x + 12, y + 34); ctx.lineTo(x + 22, y + 10);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = GOLD; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(x + 8, y, 13, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = INK;
+  ctx.beginPath(); ctx.arc(x + 8, y, 4.5, 0, 7); ctx.fill();
+}
+// CREASE MEMORY: reopened paper keeps its scars. Jagged crease lines plus
+// a label, because creased flaps tear faster every descent.
+function drawCreaseScars(ctx, flap, r, withLabel = true) {
+  if (!flap.crease) return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(43,33,64,.65)'; ctx.lineWidth = 3;
+  for (let i = 0; i < Math.min(3, flap.crease + 1); i++) {
+    const y = r.y + 12 + i * 16;
+    ctx.beginPath(); ctx.moveTo(r.x + 18, y);
+    for (let x = r.x + 58; x < r.x + r.w - 30; x += 44)
+      ctx.lineTo(x, y + ((x / 44) % 2 ? 7 : -5));
+    ctx.stroke();
+  }
+  ctx.restore();
+  if (withLabel)
+    pill(ctx, r.x + r.w / 2, r.y + r.h - 34,
+      `CREASE x${flap.crease} — TEARS FASTER`, INK, '#ffd97a', 19, 'center');
+}
+// The hidden back of the paper: a cream star map with a dotted route.
+function drawReverseSide(ctx, flap, r, side) {
+  const w = 104, h = r.h - 6;
+  const x = side === 'left' ? r.x + r.w - w - 8 : r.x + 8;
+  const y = r.y + 3;
+  ctx.save();
+  ctx.shadowColor = 'rgba(20,12,40,.5)'; ctx.shadowOffsetX = side === 'left' ? 6 : -6;
+  rr(ctx, x, y, w, h, 10); ctx.fillStyle = '#efe0c4'; ctx.fill();
+  ctx.restore();
+  rr(ctx, x, y, w, h, 10);
+  ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = INK;
+  for (const [sx, sy] of [[18, 14], [48, 26], [82, 12], [98, 34], [30, 40]]) {
+    ctx.beginPath(); ctx.arc(x + sx, y + sy, 3, 0, 7); ctx.fill();
+  }
+  ctx.strokeStyle = '#b83a5e'; ctx.lineWidth = 3; ctx.setLineDash([5, 6]);
+  ctx.beginPath(); ctx.moveTo(x + 18, y + 14);
+  ctx.quadraticCurveTo(x + 58, y + 44, x + 98, y + 34); ctx.stroke();
+  ctx.setLineDash([]);
+  font(ctx, 15); ctx.fillStyle = INK; ctx.textAlign = 'center';
+  ctx.fillText('REVERSE', x + w / 2, y + h - 18);
+  ctx.fillText('SIDE', x + w / 2, y + h - 3);
+  ctx.textAlign = 'left';
 }
 
 function drawFlap(ctx, G, planet, stratum, side, t) {
@@ -137,6 +218,13 @@ function drawFlap(ctx, G, planet, stratum, side, t) {
     ctx.strokeStyle = 'rgba(43,33,64,.55)'; ctx.lineWidth = 3; ctx.stroke();
     drawBiomeLayer(ctx, s.biome, r.x + 6, r.y + 4, r.w - 12, r.h - 8, t, stratum * 7 + (side === 'left' ? 1 : 2), 0.5);
     drawFlapContents(ctx, flap, r, t);
+    if (flap.reverseSeen) drawReverseSide(ctx, flap, r, side);
+    else if (flap.reverse)
+      pill(ctx, side === 'left' ? r.x + r.w - 8 : r.x + 8, r.y + r.h - 36,
+        'FLIP: REVERSE?', GOLD, INK, 18, side === 'left' ? 'right' : 'left');
+    drawCreaseScars(ctx, flap, r, false);
+    if (flap.pinned) drawBookmarkPin(ctx, r.x + 18, r.y + 14);
+    G.hotspots.push({ x: r.x, y: r.y, w: r.w, h: r.h, act: 'flap', stratum, side });
     // the flap itself, folded back against the stratum edge
     ctx.fillStyle = shade(s.color, 26);
     ctx.beginPath();
@@ -144,7 +232,7 @@ function drawFlap(ctx, G, planet, stratum, side, t) {
     ctx.moveTo(fx, r.y); ctx.lineTo(fx + (side === 'left' ? -34 : 34), r.y + r.h / 2);
     ctx.lineTo(fx, r.y + r.h); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(43,33,64,.5)'; ctx.lineWidth = 2.5; ctx.stroke();
-    if (flap.value > 0) pill(ctx, r.x + r.w - 8, r.y + 6, `+${flap.value}`, GOLD, INK, 21, 'right');
+    if (flap.value > 0) pill(ctx, flap.reverseSeen ? r.x + 8 : r.x + r.w - 8, r.y + 6, `+${flap.value}`, GOLD, INK, 21, flap.reverseSeen ? 'left' : 'right');
     return;
   }
   // closed / peeked / sealed flap: a paper door with a dashed fold
@@ -163,9 +251,24 @@ function drawFlap(ctx, G, planet, stratum, side, t) {
   ctx.beginPath();
   ctx.arc(side === 'left' ? r.x + r.w - 4 : r.x + 4, r.y + r.h / 2, 13, 0, 7); ctx.fill();
   if (flap.state === 'sealed') {
-    ctx.save(); ctx.translate(r.x + r.w / 2, r.y + r.h / 2); ctx.rotate(-0.06);
-    font(ctx, 30); ctx.fillStyle = 'rgba(43,33,64,.75)'; ctx.textAlign = 'center';
-    ctx.fillText('SEALED', 0, 10); ctx.restore(); ctx.textAlign = 'left';
+    // sealed paper still shows its fibres and the shadow of what sleeps
+    // behind it — never a blank grey slab
+    ctx.save();
+    rr(ctx, r.x, r.y, r.w, r.h, 12); ctx.clip();
+    ctx.strokeStyle = 'rgba(247,234,210,.35)'; ctx.lineWidth = 2;
+    for (let x = r.x - r.h; x < r.x + r.w; x += 26) {
+      ctx.beginPath(); ctx.moveTo(x, r.y + r.h); ctx.lineTo(x + r.h, r.y); ctx.stroke();
+    }
+    ctx.globalAlpha = 0.34;
+    drawFlapContents(ctx, flap, r, t, true);
+    ctx.restore();
+    drawCreaseScars(ctx, flap, r, true);
+    if (flap.pinned) drawBookmarkPin(ctx, r.x + 18, r.y + 14);
+    ctx.save(); ctx.translate(r.x + r.w / 2, r.y + r.h / 2 - 12); ctx.rotate(-0.06);
+    font(ctx, 28); ctx.fillStyle = 'rgba(43,33,64,.82)'; ctx.textAlign = 'center';
+    ctx.fillText(flap.pinned ? 'PINNED OPEN' : 'SEALED', 0, 10);
+    ctx.restore(); ctx.textAlign = 'left';
+    G.hotspots.push({ x: r.x, y: r.y, w: r.w, h: r.h, act: 'flap', stratum, side });
     return;
   }
   // On the light table, revealSilhouettes repaints each closed/peeked flap
@@ -177,7 +280,12 @@ function drawFlap(ctx, G, planet, stratum, side, t) {
     drawFlapContents(ctx, flap, r, t, true);
     ctx.restore();
   }
-  if (!G.listening) drawRiskTag(ctx, flap, r);
+  if (!G.listening && !(flap.pinned && flap.crease)) drawRiskTag(ctx, flap, r);
+  drawCreaseScars(ctx, flap, r, !G.listening);
+  if (flap.pinned) {
+    drawBookmarkPin(ctx, r.x + 18, r.y + 14);
+    pill(ctx, r.x + 48, r.y + 4, 'PINNED', GOLD, INK, 18);
+  }
   G.hotspots.push({ x: r.x, y: r.y, w: r.w, h: r.h, act: 'flap', stratum, side });
 }
 
@@ -293,22 +401,27 @@ export function drawPlanetCrossSection(ctx, G, t) {
   });
   // golden core heart with heartbeat ring (flat gold, cream centre)
   const pulse = 1 + Math.sin(t * 3.4) * 0.07;
-  ctx.save(); ctx.translate(DOME.cx, 650); ctx.scale(pulse, pulse);
-  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.arc(0, 0, 40, 0, 7); ctx.fill();
-  ctx.strokeStyle = INK; ctx.lineWidth = 3.5; ctx.stroke();
-  ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.arc(0, 0, 21, 0, 7); ctx.fill();
+  ctx.save(); ctx.translate(DOME.cx, 648); ctx.scale(pulse, pulse);
+  ctx.fillStyle = 'rgba(255,217,122,.4)';
+  ctx.beginPath(); ctx.arc(0, 0, 66, 0, 7); ctx.fill();
+  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.arc(0, 0, 52, 0, 7); ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.stroke();
+  ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.arc(0, 0, 28, 0, 7); ctx.fill();
   ctx.restore();
-  ctx.strokeStyle = GOLD; ctx.lineWidth = 5;
-  ctx.beginPath(); ctx.arc(DOME.cx, 650, 52 + Math.sin(t * 3.4) * 4, 0, 7); ctx.stroke();
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.arc(DOME.cx, 648, 66 + Math.sin(t * 3.4) * 4, 0, 7); ctx.stroke();
   // Heartbeat pill centred on the core's lower half: clear of both stratum-4
   // risk tags (which end at y 640, x <= 373 and x >= 575), so both tags read
   // in full and the ring still shows above the pill.
-  pill(ctx, DOME.cx, 648, `HEARTBEAT ${Math.max(0, G.heartbeat)}`,
-    G.heartbeat <= 1 ? '#b83a5e' : GOLD, G.heartbeat <= 1 ? CREAM : INK, 24, 'center');
-  // ship docked on the surface, ribbon tail to the bank point
-  drawPaperStarship(ctx, 268, 262, 0.92, -0.05, t);
+  pill(ctx, DOME.cx, 652, `HEARTBEAT ${Math.max(0, G.heartbeat)}`,
+    G.heartbeat <= 1 ? '#b83a5e' : GOLD, G.heartbeat <= 1 ? CREAM : INK, 27, 'center');
+  // ship docked on the surface, ribbon tail to the bank point; v2 ship is
+  // ~1.35x the v1 silhouette so it survives the 250px cover gate
+  drawPaperStarship(ctx, 292, 272, 1.24, -0.05, t);
   markBankPoint(ctx, 176, 336, t);
-  G.hotspots.push({ x: 176, y: 182, w: 160, h: 170, act: 'ship' });
+  G.hotspots.push({ x: 176, y: 162, w: 210, h: 190, act: 'ship' });
+  pill(ctx, PANEL.x + 178, PANEL.y + 10,
+    `PINS ${pinnedCount(G)}/${G.pinsMax ?? 3}`, GOLD, INK, 22);
   drawExplorerLift(ctx, G, t);
   dropPlumbLine(ctx, G, t);
   if (G.unbanked > 0)
